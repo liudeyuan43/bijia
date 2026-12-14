@@ -4,6 +4,8 @@ import android.os.*;
 import android.webkit.*;
 import android.content.*;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.widget.Toast;
 import org.json.*;
 import java.io.*;
@@ -11,6 +13,9 @@ import java.util.*;
 
 public class Main extends Activity {
     WebView ui;
+    Uri pendingPhoto;
+    boolean loadingPhoto;
+    static final int PICK_PHOTO=23;
     static final String HOME = "https://bijia.invalid/";
     String incoming, result;
     boolean ready,checking;
@@ -53,8 +58,8 @@ public class Main extends Activity {
                 if(u.startsWith(HOME)){
                     String f=u.substring(HOME.length());
                     if(f.isEmpty()) f="index.html";
-                    if(f.matches("index[.]html|ui[.]css|app[.]js|model[.]js")){
-                        try{return new WebResourceResponse(f.endsWith("js")?"application/javascript":f.endsWith("css")?"text/css":"text/html","UTF-8",getAssets().open(f));}catch(IOException e){}
+                    if(f.matches("index[.]html|ui[.]css|app[.]js|model[.]js|features[.]js|photo[.]js|ocr/(core[.]js|core[.]wasm|chi_sim[.]traineddata|NOTICE[.]txt|LICENSE[.]txt)")){
+                        try{return new WebResourceResponse(f.endsWith("js")?"application/javascript":f.endsWith("css")?"text/css":f.endsWith("html")?"text/html":f.endsWith("txt")?"text/plain":"application/octet-stream",f.endsWith("wasm")||f.endsWith("traineddata")?null:"UTF-8",getAssets().open(f));}catch(IOException e){}
                     }
                 }
                 return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
@@ -68,6 +73,11 @@ public class Main extends Activity {
     }
     void receive(Intent i){
         if(Intent.ACTION_SEND.equals(i.getAction())){
+            if(i.getType()!=null&&i.getType().startsWith("image/")){
+                Object stream=i.getParcelableExtra(Intent.EXTRA_STREAM);
+                if(stream instanceof Uri)pendingPhoto=(Uri)stream;
+                setIntent(new Intent());deliver();return;
+            }
             CharSequence share=i.getCharSequenceExtra(Intent.EXTRA_TEXT);
             String t=share==null?null:share.toString();
             if(t!=null)incoming=t.substring(0,Math.min(8000,t.length()));
@@ -79,12 +89,51 @@ public class Main extends Activity {
     protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("share",incoming);b.putString("result",result);}
     protected void onActivityResult(int request,int code,Intent i){
         super.onActivityResult(request,code,i);
+        if(request==PICK_PHOTO&&code==RESULT_OK&&i!=null){
+            pendingPhoto=i.getData();deliver();
+        }
         if(request==9&&code==RESULT_OK&&i!=null){result=i.getStringExtra("data");deliver();}
     }
     void deliver(){
         if(!ready)return;
+        if(pendingPhoto!=null){
+            Uri src=pendingPhoto;pendingPhoto=null;
+            if("content".equals(src.getScheme())&&!loadingPhoto)readPicture(src);
+        }
         if(result!=null){ui.evaluateJavascript("window.scanned("+JSONObject.quote(result)+")",null);result=null;}
         if(incoming!=null){ui.evaluateJavascript("window.received("+JSONObject.quote(incoming)+")",null);incoming=null;}
+    }
+    // Take only the selected image. Bound the decoded pixels before passing it to the offline UI.
+    void readPicture(Uri src){
+        loadingPhoto=true;
+        new Thread(()->{
+            Bitmap bitmap=null;
+            String encoded="";
+            try{
+                BitmapFactory.Options opts=new BitmapFactory.Options();
+                opts.inJustDecodeBounds=true;
+                try(InputStream in=getContentResolver().openInputStream(src)){
+                    BitmapFactory.decodeStream(in,null,opts);
+                }
+                if(opts.outHeight<=0||opts.outWidth<=0)throw new IOException();
+                opts.inJustDecodeBounds=false;opts.inSampleSize=1;
+                while((long)opts.outWidth*opts.outHeight/opts.inSampleSize/opts.inSampleSize>3600000 ||
+                      Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>4200)opts.inSampleSize*=2;
+                try(InputStream in=getContentResolver().openInputStream(src)){
+                    bitmap=BitmapFactory.decodeStream(in,null,opts);
+                }
+                if(bitmap==null)throw new IOException();
+                ByteArrayOutputStream buf=new ByteArrayOutputStream();
+                if(bitmap.compress(Bitmap.CompressFormat.JPEG,94,buf))encoded=android.util.Base64.encodeToString(buf.toByteArray(),android.util.Base64.NO_WRAP);
+            }catch(Exception | OutOfMemoryError ignored){}finally{if(bitmap!=null)bitmap.recycle();}
+            final String jpeg=encoded;
+            runOnUiThread(()->{
+                loadingPhoto=false;
+                if(!ready||isDestroyed())return;
+                if(jpeg.isEmpty())Toast.makeText(this,"未能读取图片，请选一张较小的截图",Toast.LENGTH_LONG).show();
+                else ui.evaluateJavascript("window.photoInput('data:image/jpeg;base64,"+jpeg+"')",null);
+            });
+        },"picture-reader").start();
     }
     public void onBackPressed(){
         ui.evaluateJavascript("window.backStep && window.backStep()",v->{if(!"true".equals(v))finish();});
@@ -125,6 +174,20 @@ public class Main extends Activity {
         },"release-check").start();
     }
     class Bridge {
+        @JavascriptInterface public void photo(){
+            runOnUiThread(()->{
+                try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),PICK_PHOTO);}
+                catch(ActivityNotFoundException e){Toast.makeText(Main.this,"可从相册分享截图到比价簿",Toast.LENGTH_LONG).show();}
+            });
+        }
+        @JavascriptInterface public void night(boolean dark){
+            runOnUiThread(()->{
+                int color=android.graphics.Color.parseColor(dark?"#11231f":"#f5f7f5");
+                getWindow().setStatusBarColor(color);getWindow().setNavigationBarColor(color);
+                getWindow().getDecorView().setSystemUiVisibility(dark?0:
+                    android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            });
+        }
         @JavascriptInterface public void updates(){runOnUiThread(()->checkLatest());}
         @JavascriptInterface public void releases(){runOnUiThread(()->browse(RELEASES));}
         @JavascriptInterface public void scan(String q,int platform,String key){

@@ -52,11 +52,48 @@ function cents(t){
   return Math.round(Number(s)*100);
 }
 function total(o){return cents(o.price)+cents(o.ship)-cents(o.coupon)}
+function validMeasure(o){
+  return (!o.amount&&!o.scale)||(measures[o.scale]&&/^\d{1,6}(?:\.\d{1,3})?$/.test(o.amount)&&+o.amount>0);
+}
 function valid(o){
-  return Number.isInteger(o.i)&&o.i>=0&&o.i<=4&&cents(o.price)>0&&cents(o.coupon)>=0&&cents(o.coupon)<=cents(o.price)&&cents(o.ship)>=0&&/^[1-9]\d{0,4}$/.test(o.qty);
+  return validMeasure(o)&&Number.isInteger(o.i)&&o.i>=0&&o.i<=4&&cents(o.price)>0&&cents(o.coupon)>=0&&cents(o.coupon)<=cents(o.price)&&cents(o.ship)>=0&&/^[1-9]\d{0,4}$/.test(o.qty);
 }
 function rank(r){
-  return r.offers.slice().sort((a,b)=>r.unit?total(a)*b.qty-total(b)*a.qty:total(a)-total(b));
+  return r.offers.slice().sort((a,b)=>per(a,r.unit)-per(b,r.unit));
 }
-function metric(o,unit){return total(o)/(unit?o.qty:1)}
+function metric(o,unit){return per(o,unit)}
 function priceStr(c){return (Math.round(c)/100).toFixed(2)}
+
+const measures={'g':['重',1],'克':['重',1],'kg':['重',1000],'千克':['重',1000],'公斤':['重',1000],'斤':['重',500],'ml':['容',1],'毫升':['容',1],'l':['容',1000],'升':['容',1000]};
+function specs(text){
+  const raw=String(text||'').normalize('NFKC').toLowerCase();
+  const t=raw.replace(/\s+/g,'').replace(/x(?=\d)/g,'×');
+  const m=t.match(/(\d+(?:\.\d+)?)(千克|公斤|毫升|kg|ml|斤|克|升|g|l)(?![a-z])/);
+  const pack=t.match(/(?:[×x*])(\d{1,4})(?:件|盒|包|瓶|袋|罐|支|卷|桶|片|个|套|枚|箱|$)/)||t.match(/(\d{1,4})(?:件|盒|包|瓶|袋|罐|支|卷|桶|片|个|套|枚)装/);
+  const mem=raw.match(/\d+(?:\.\d+)?\s*(?:gb|tb)(?![a-z])/g);
+  const model=raw.match(/(?:iphone|ipad|小米|红米|华为|荣耀|oppo|vivo|一加|realme|mate|galaxy|redmi)\s*[a-z]{0,6}\s*\d{1,3}(?:\s*(?:pro\s*max|pro|ultra|max|plus|mini|se|s))?/);
+  const u=m?m[2]:'',unit=({'克':'g','公斤':'kg','千克':'kg','毫升':'ml','升':'l'})[u]||u;
+  return {amount:m?m[1]:'',scale:unit,qty:pack?Number(pack[1]):1,mem:mem&&mem[mem.length-1].replace(/\s+/g,''),model:model&&model[0].replace(/\s+/g,'')};
+}
+function sizeOf(o){
+  const u=measures[o.scale];
+  return u&& +o.amount>0?{dim:u[0],base:Math.round(+o.amount*u[1]*1000)*o.qty/1000}:null;
+}
+function compareSpec(name,title){
+  const a=specs(name),b=specs(title),x=sizeOf(a),y=sizeOf(b);
+  if(/保护壳|手机壳|贴膜|钢化膜|保护套/.test(title)&&!/壳|膜|套/.test(name))return -1;
+  if((a.mem&&b.mem&&a.mem!==b.mem)||(a.model&&b.model&&a.model!==b.model)||(x&&y&&
+      (x.dim!==y.dim||x.base!==y.base||a.qty!==b.qty)))return -1;
+  return a.mem&&b.mem||a.model&&b.model||x&&y?1:0;
+}
+function dimension(b){
+  const sizes=b.offers.map(sizeOf);
+  return sizes.length&&sizes[0]&&sizes.every(v=>v&&v.dim===sizes[0].dim)?sizes[0].dim:'';
+}
+function unitName(unit){return ({'重':'100克','容':'升','斤':'斤'})[unit]||'件'}
+function per(o,mode){
+  const size=sizeOf(o);
+  if(size&&typeof mode==='string')return total(o)*({'重':100,'斤':500,'容':1000}[mode]||1)/size.base;
+  return total(o)/(mode?o.qty:1);
+}
+function specText(o){return o.amount&&o.scale?esc(o.amount)+' '+esc(o.scale==='l'?'L':o.scale==='ml'?'mL':o.scale)+' × '+o.qty:o.qty+' 件'}

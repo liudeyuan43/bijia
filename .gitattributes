@@ -1,0 +1,3 @@
+assets/ocr/*.wasm binary
+assets/ocr/*.traineddata binary
+assets/ocr/core.js -diff -text
