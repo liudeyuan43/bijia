@@ -4,7 +4,7 @@
 
 搜一次商品，核对淘宝、京东、抖音和拼多多的同款报价，算出含运费的总价和单件价。保存商品链接后，点比价表里的「直达」就能回到对应商品。
 
-**[下载最新版 APK](https://github.com/liudeyuan43/bijia/releases/latest/download/Bijia.apk)**　·　[版本说明](https://github.com/liudeyuan43/bijia/releases/latest)　·　[仓库内备用下载](https://github.com/liudeyuan43/bijia/raw/refs/heads/main/downloads/Bijia.apk)　·　[校验值](downloads/SHA256SUMS)
+**[下载最新版 APK](https://raw.githubusercontent.com/liudeyuan43/bijia/main/downloads/Bijia.apk)**　·　[版本说明](https://github.com/liudeyuan43/bijia/releases/latest)　·　[仓库内备用下载](https://github.com/liudeyuan43/bijia/raw/refs/heads/main/downloads/Bijia.apk)　·　[校验值](downloads/SHA256SUMS)
 
 支持 Android 8.0 及以上，建议使用新版 Android System WebView。免费使用，无需注册。独立测试版，未上架应用商店。价格以平台结算页为准。
 
